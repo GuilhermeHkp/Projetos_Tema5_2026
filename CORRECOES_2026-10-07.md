@@ -34,3 +34,17 @@
 - Inferência real com câmera.
 
 Esses itens dependem do ambiente Windows/MySQL/hardware local.
+
+## Descrição do histórico padronizada (2026-11-27)
+
+- Removidos da descrição: cor, score, medida tirada da imagem e o formato antigo (ex.: `formato=alto`).
+- A descrição vem do catálogo, em português: `tamanho=grande, formato=alongado, ponta em cruz` (`Back-End/services/descricao_padrao.py`).
+- Tamanho pelo "NNcm" da classe (até 2 cm = pequeno, até 5 cm = médio, acima = grande); formato fixo por tipo de peça (tabela `FORMATO_POR_TIPO`).
+- O histórico agrupa só pelo nome da peça (antes era nome + cor).
+- Linhas antigas (com `cor=`, `score`, `tipo=` ou `comprimento=`): `cd Back-End && python -m database.padronizar_historico`.
+
+## Duas chaves Phillips (2026-11-27)
+
+- `chave_phillips_19cm` aparece como **Chave Phillips 19cm** e `chave_phillips_21cm` como **Chave Phillips 21cm** (histórico, estoque e busca separados).
+- Ao iniciar, a peça antiga "Chave Phillips" do banco é renomeada para "Chave Phillips 19cm" (mantém o estoque) e a de 21cm é criada com estoque 0.
+- Registros antigos do histórico continuam com o nome "Chave Phillips", pois não dá para saber qual das duas era.

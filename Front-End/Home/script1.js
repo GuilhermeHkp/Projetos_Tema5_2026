@@ -29,20 +29,31 @@ function falar(texto, aoTerminar) {
     window.speechSynthesis.speak(fala);
 }
 
+
+
 async function enviarPedidoAdmin(tipo) {
-    const detalhe = prompt('Descreva o pedido para o Admin (até 1000 caracteres):');
-    if (!detalhe || !detalhe.trim()) return;
+    // Define a rota exata criada no seu servidor Express
+    const rota = tipo === 'Revisão' ? 'solicitar-revisao' : 'solicitar-ajuda';
+    
     try {
-        const resposta = await fetch('http://127.0.0.1:5000/api/solicitacoes', {
+        falar(`Enviando solicitação de ${tipo}`);
+        
+        const resposta = await fetch(`http://localhost:3000/${rota}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mensagem: tipo + ': ' + detalhe })
+            headers: {
+                'Content-Type': 'application/json'
+            }
         });
-        const dados = await resposta.json();
-        if (!resposta.ok) throw new Error(dados.erro || 'Não foi possível registrar.');
-        alert(dados.mensagem);
-        falar(dados.mensagem);
-    } catch (erro) { alert(erro.message); }
+
+        if (resposta.ok) {
+            falar(`Solicitação de ${tipo} enviada com sucesso`);
+        } else {
+            falar(`Erro ao enviar solicitação de ${tipo}`);
+        }
+    } catch (erro) {
+        console.error('Erro na conexão com o servidor:', erro);
+        falar('Não foi possível conectar ao servidor');
+    }
 }
 
 const textoCustomizado =

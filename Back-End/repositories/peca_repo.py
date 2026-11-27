@@ -51,6 +51,23 @@ def get_peca_by_classe_yolo(classe_yolo: str):
         return Peca(**result)
     return None
 
+# Renomeia a peça de uma classe (nome e classe_yolo), se a nova ainda não existir.
+def renomear_classe_yolo(antigo: str, novo: str) -> bool:
+    conexao = get_connection()
+    cursor = conexao.cursor()
+    try:
+        cursor.execute("SELECT 1 FROM PECA WHERE classe_yolo = %s OR nome = %s LIMIT 1", (novo, novo))
+        if cursor.fetchone():
+            return False
+        cursor.execute(
+            "UPDATE PECA SET nome = %s, classe_yolo = %s WHERE classe_yolo = %s",
+            (novo, novo, antigo),
+        )
+        conexao.commit()
+        return cursor.rowcount > 0
+    finally:
+        cursor.close()
+
 # Função para atualizar uma peça
 def update_peca(peca: Peca):
     conexao = get_connection()

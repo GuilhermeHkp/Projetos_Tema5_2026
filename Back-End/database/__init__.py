@@ -21,6 +21,6 @@
 # descrição, quantidade, nome, id, deve ser possível usar qualquer um dos quatro para fazer a filtragem, com uma barra de pesquisa com barra selecionavel com as opções de filtragens.
 #
 # Câmera:
-# Programa que ao conectado com uma câmera, deve identificar produtos que passarão, de acordo com: cor, tamanho, formato e quantidade
+# Programa que ao conectado com uma câmera, deve identificar produtos que passarão, de acordo com: tipo, tamanho, comprimento e quantidade
 #
 # O programa funcionará como um "Check-in", que identificará se o que foi passado esta de acordo com oque foi requisitado/pedido

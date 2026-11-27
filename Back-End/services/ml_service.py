@@ -22,10 +22,11 @@ except Exception:
     YOLO_AVAILABLE = False
 
 from database.models import Peca, Historico
-from repositories.peca_repo import search_pecas, get_peca_by_classe_yolo, create_peca, baixar_estoque
+from repositories.peca_repo import search_pecas, get_peca_by_classe_yolo, create_peca, baixar_estoque, renomear_classe_yolo
 from repositories.historico_repo import create_historico
 import config
 from services.decision_brain import select_label as _brain_select_label, decide_class as _brain_decide_class
+from services.descricao_padrao import descricao_padrao
 
 # Captura manual (preview ao vivo + gatilho por tecla) com filtro automático
 # de duplicatas por similaridade visual (ORB + BFMatcher). Usada por
@@ -172,11 +173,13 @@ _ESTOQUE_MAX_ORIGENS = 64
 
 # O best.pt atual foi treinado com nomes técnicos/tamanhos. A API e o banco
 # usam nomes estáveis do catálogo; vários tamanhos podem mapear para a mesma
-# classe exibida sem alterar o checkpoint.
+# classe exibida sem alterar o checkpoint. Exceção: as duas chaves Phillips
+# têm nomes separados (19cm e 21cm) para aparecerem diferentes no histórico
+# e terem estoque próprio.
 _CUSTOM_CLASS_MAP = {
     "chave_fenda_15cm": ("Chave de fenda", "ferramenta"),
-    "chave_phillips_19cm": ("Chave Phillips", "ferramenta"),
-    "chave_phillips_21cm": ("Chave Phillips", "ferramenta"),
+    "chave_phillips_19cm": ("Chave Phillips 19cm", "ferramenta"),
+    "chave_phillips_21cm": ("Chave Phillips 21cm", "ferramenta"),
     "chave_inglesa_15cm": ("Chave inglesa", "ferramenta"),
     "prego_3cm": ("Prego", "fixador"),
     "parafuso_3_5cm": ("Parafuso", "fixador"),
@@ -531,6 +534,14 @@ def sincronizar_classes_no_banco():
     else:
         raw_names = model.names.values() if isinstance(model.names, dict) else model.names
         nomes = list(dict.fromkeys(_custom_class_metadata(nome)["display_name"] for nome in raw_names))
+        # Peça antiga "Chave Phillips" (antes havia um nome só) vira a de 19cm,
+        # mantendo o estoque. A de 21cm é criada abaixo. Idempotente.
+        if "Chave Phillips 19cm" in nomes:
+            try:
+                if renomear_classe_yolo("Chave Phillips", "Chave Phillips 19cm"):
+                    print('Peça "Chave Phillips" renomeada para "Chave Phillips 19cm".')
+            except Exception as e:
+                print('Aviso: não foi possível renomear a peça "Chave Phillips":', e)
     for nome in nomes:
         nome = str(nome)
         try:
@@ -577,111 +588,6 @@ def clear_identified_items():
     # importado a referência antiga (ex.: main.py) ficaria "vendo" o
     # dicionário antigo, desatualizado.
     identified_items.clear()
-
-
-# Tradução das cores (chave interna em inglês -> texto em pt-BR usado no
-# histórico e na fala/TTS do front-end).
-NOME_COR_PT = {
-    'black': 'preto', 'white': 'branco', 'gray': 'cinza',
-    'red': 'vermelho', 'orange': 'laranja', 'yellow': 'amarelo',
-    'green': 'verde', 'cyan': 'ciano', 'blue': 'azul',
-    'purple': 'roxo', 'pink': 'rosa', 'unknown': 'indefinida',
-}
-
-
-def traduzir_cor(cor_en):
-    return NOME_COR_PT.get(cor_en, cor_en)
-
-
-def analyze_color(bgr_roi):
-    """Retorna a cor dominante do objeto (em inglês, ver NOME_COR_PT).
-
-    Usa só a região central da caixa (reduz fundo), decide primeiro se a cor
-    é acromática (preto/branco/cinza) olhando S e V, e só depois calcula o
-    matiz com média circular, descartando pixels de baixa saturação/brilho.
-    """
-    try:
-        h_px, w_px = bgr_roi.shape[:2]
-        if h_px == 0 or w_px == 0:
-            return 'unknown'
-
-        # Região central (corta ~20% de cada borda) para reduzir a chance
-        # de pegar fundo/mesa que sobra dentro da bounding box.
-        margem_y, margem_x = int(h_px * 0.2), int(w_px * 0.2)
-        roi_central = bgr_roi[margem_y:h_px - margem_y, margem_x:w_px - margem_x]
-        if roi_central.size == 0:
-            roi_central = bgr_roi
-
-        hsv = cv2.cvtColor(roi_central, cv2.COLOR_BGR2HSV)
-        h, s, v = cv2.split(hsv)
-        h = h.flatten().astype(np.float32)
-        s = s.flatten().astype(np.float32)
-        v = v.flatten().astype(np.float32)
-
-        media_v = float(np.mean(v))
-        media_s = float(np.mean(s))
-
-        # 1) Cores acromáticas primeiro (matiz não é confiável aqui).
-        if media_v < 50:
-            return 'black'
-        if media_s < 35:
-            return 'white' if media_v > 180 else 'gray'
-
-        # 2) Só usa pixels "coloridos o bastante" pra não deixar sombra ou
-        # reflexo (baixa saturação/brilho) distorcer a média do matiz.
-        mascara = (s > 40) & (v > 40)
-        h_validos = h[mascara] if np.any(mascara) else h
-
-        # Média circular do matiz: H é um ângulo (0-179 no OpenCV).
-        angulos = h_validos * 2.0 * np.pi / 180.0
-        seno_medio = float(np.mean(np.sin(angulos)))
-        cos_medio = float(np.mean(np.cos(angulos)))
-        mh = (np.degrees(np.arctan2(seno_medio, cos_medio)) / 2.0) % 180
-
-        if mh < 10 or mh >= 170:
-            return 'red'
-        if mh < 22:
-            return 'orange'
-        if mh < 35:
-            return 'yellow'
-        if mh < 85:
-            return 'green'
-        if mh < 100:
-            return 'cyan'
-        if mh < 130:
-            return 'blue'
-        if mh < 150:
-            return 'purple'
-        return 'pink'
-    except Exception:
-        return 'unknown'
-
-
-def analyze_size(bbox, frame_shape):
-    # bbox: (x1,y1,x2,y2) - retorna a categoria de tamanho pela área relativa ao frame.
-    x1, y1, x2, y2 = bbox
-    area = (x2 - x1) * (y2 - y1)
-    frame_area = frame_shape[0] * frame_shape[1]
-    ratio = area / (frame_area + 1e-6)
-    if ratio < 0.001:
-        return 'muito pequeno'
-    if ratio < 0.01:
-        return 'pequeno'
-    if ratio < 0.05:
-        return 'médio'
-    return 'grande'
-
-
-def analyze_shape(bbox):
-    x1, y1, x2, y2 = bbox
-    w = x2 - x1
-    h = y2 - y1
-    ar = w / (h + 1e-6)
-    if 0.9 <= ar <= 1.1:
-        return 'mais ou menos quadrado'
-    if ar > 1.1:
-        return 'amplo'
-    return 'alto'
 
 
 def _bbox_iou(a, b):
@@ -1123,39 +1029,21 @@ def detect_frame(frame, conf=None, iou=None, source_id="default"):
 def _register_detections(frame, detections):
     """Registra detecções no histórico e devolve dados serializáveis.
 
-    Cada detecção tem sua cor calculada individualmente ANTES de agrupar, e o
-    agrupamento é por (nome, cor): objetos do mesmo tipo e da mesma cor são
-    somados num único registro com quantidade > 1.
+    O agrupamento é só por nome: peças do mesmo tipo viram um único registro
+    com quantidade > 1. A descrição é padronizada (tamanho e formato do
+    catálogo), sem cor, sem score e sem medida tirada da imagem.
     """
-    # 1) Calcula os atributos (cor/tamanho/formato) de CADA detecção
-    # individualmente, antes de qualquer agrupamento.
-    enriquecidas = []
-    for d in detections:
-        x1, y1, x2, y2 = d['bbox']
-        roi = frame[y1:y2, x1:x2] if y2 > y1 and x2 > x1 else None
-        color = analyze_color(roi) if roi is not None and roi.size > 0 else 'unknown'
-        size = analyze_size(d['bbox'], frame.shape)
-        shape = analyze_shape(d['bbox'])
-        enriquecidas.append({**d, 'color': color, 'size': size, 'shape': shape})
-
-    # 2) Agrupa por (nome, cor) — não só por nome.
     grouped = {}
-    for d in enriquecidas:
-        chave = (d['name'], d['color'])
-        grouped.setdefault(chave, []).append(d)
+    for d in detections:
+        grouped.setdefault(d['name'], []).append(d)
 
     historicos = []
-    for (name, color), items in grouped.items():
+    for name, items in grouped.items():
         count = len(items)
-        # Dentro do mesmo grupo (nome+cor), os itens já são equivalentes;
-        # usa o de maior confiança como referência para tamanho/formato/conf.
         d0 = max(items, key=lambda item: item['conf'])
-        size = d0['size']
-        shape = d0['shape']
         pecas = search_pecas({'nome': name})
         peca_id = pecas[0].peca_id if pecas else None
-        descricao = (f"cor={traduzir_cor(color)}, tamanho={size}, "
-                     f"formato={shape}, score_detector={d0['conf']:.2f}")
+        descricao = descricao_padrao(d0.get('prompt', name), d0.get('group')) or None
         historico = Historico(peca_id=peca_id, nome_peca=name, quantidade=count,
                               descricao=descricao, horario_registro=datetime.now())
         create_historico(historico)

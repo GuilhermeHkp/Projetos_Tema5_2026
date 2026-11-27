@@ -86,3 +86,10 @@ INSTALAR_CLIP.cmd
 ```
 
 e coloque `yolov8s-worldv2.pt` em `Back-End\models`.
+
+Bot Telgram
+cd bot_telegram
+cd_bot_telegram
+node index.js
+npm install telegraf express cors
+
